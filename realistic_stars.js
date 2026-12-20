@@ -1,4 +1,4 @@
-// Realistic Stars & Planets Mod for Sandboxels (v4.2)
+// Realistic Stars & Planets Mod for Sandboxels (v5.0)
 (function() {
     function getStarFuelStatus(pixel) {
         const definition = elements[pixel.element];
@@ -67,6 +67,7 @@
 
         const attractors = [];
         const orbiting = [];
+        const wormholes = [];
         for (const pixel of currentPixels) {
             if (!pixel || pixel.del) continue;
             const definition = elements[pixel.element];
@@ -75,7 +76,8 @@
                 attractors.push(pixel);
             }
             if (orbiting.length < 300 && definition.spaceOrbiting) orbiting.push(pixel);
-            if (attractors.length === 40 && orbiting.length === 300) break;
+            if (wormholes.length < 50 && definition.isWormhole) wormholes.push(pixel);
+            if (attractors.length === 40 && orbiting.length === 300 && wormholes.length === 50) break;
         }
 
         for (const body of orbiting) {
@@ -111,6 +113,7 @@
 
             const distance = Math.sqrt(source.distanceSquared);
             const sourceId = `${source.pixel.element}:${source.pixel.x}:${source.pixel.y}`;
+            body.orbitTarget = source.pixel;
             if (body.orbitSource !== sourceId || !Number.isFinite(body.orbitVx) || !Number.isFinite(body.orbitVy)) {
                 const speed = Math.min(0.45, Math.sqrt(0.03 * source.mass / distance));
                 body.orbitVx = -(source.dy / distance) * speed;
@@ -134,6 +137,9 @@
             if (tryMove(body, body.x + stepX, body.y + stepY)) {
                 body.orbitX -= stepX;
                 body.orbitY -= stepY;
+                body.orbitTrail = body.orbitTrail || [];
+                body.orbitTrail.push([body.x, body.y]);
+                if (body.orbitTrail.length > 12) body.orbitTrail.shift();
             } else {
                 body.orbitVx *= -0.5;
                 body.orbitVy *= -0.5;
@@ -141,7 +147,58 @@
                 body.orbitY = 0;
             }
         }
+
+        if (pixelTicks % 12 === 0 && wormholes.length > 1) {
+            const paired = new Set();
+            for (const entrance of wormholes) {
+                if (paired.has(entrance) || entrance.del) continue;
+                const exit = wormholes.find(candidate =>
+                    candidate !== entrance &&
+                    !paired.has(candidate) &&
+                    !candidate.del &&
+                    (candidate.channel || 0) === (entrance.channel || 0)
+                );
+                if (!exit) continue;
+                paired.add(entrance);
+                paired.add(exit);
+
+                let transported = false;
+                for (let dx = -1; dx <= 1 && !transported; dx++) for (let dy = -1; dy <= 1 && !transported; dy++) {
+                    if (!dx && !dy) continue;
+                    const sourceX = entrance.x + dx, sourceY = entrance.y + dy;
+                    if (isEmpty(sourceX, sourceY, true)) continue;
+                    const traveller = pixelMap[sourceX] && pixelMap[sourceX][sourceY];
+                    if (!traveller || elements[traveller.element].isWormhole || elements[traveller.element].isBlackHole) continue;
+                    const destinationX = exit.x + dx, destinationY = exit.y + dy;
+                    if (isEmpty(destinationX, destinationY)) {
+                        transported = tryMove(traveller, destinationX, destinationY);
+                    }
+                }
+            }
+        }
     });
+
+    if (typeof renderPrePixel === "function") {
+        renderPrePixel(function(ctx) {
+            let rendered = 0;
+            for (const body of currentPixels) {
+                if (rendered >= 120) break;
+                const trail = body.orbitTrail;
+                if (!trail || trail.length < 2 || body.del) continue;
+                ctx.beginPath();
+                ctx.moveTo(canvasCoord(trail[0][0] + 0.5), canvasCoord(trail[0][1] + 0.5));
+                for (let i = 1; i < trail.length; i++) {
+                    ctx.lineTo(canvasCoord(trail[i][0] + 0.5), canvasCoord(trail[i][1] + 0.5));
+                }
+                ctx.strokeStyle = elements[body.element].isBlackHole ? "#a879ff" : "#62dfff";
+                ctx.globalAlpha = 0.35;
+                ctx.lineWidth = Math.max(1, pixelSize * 0.08);
+                ctx.stroke();
+                rendered++;
+            }
+            ctx.globalAlpha = 1;
+        });
+    }
 
     function emitSolarWind(pixel, chance) {
         if (pixelTicks % 12 !== 0 || Math.random() >= chance) return;
@@ -184,21 +241,29 @@
 
     function addBlackHole(id, name, mass, radius, hawkingLifetime, radiationInterval, jets, desc) {
         elements[id] = {
-            name, color: "#000000", behavior: behaviors.WALL, category: "blackholes", spaceOrbiting: true,
-            state: "solid", temp: -273, density: 999999999, isBlackHole: true,
+            name, color: ["#302044", "#3b2855", "#281b3d"], behavior: behaviors.WALL, category: "blackholes", spaceOrbiting: true,
+            state: "solid", temp: -273, density: 999999999, isBlackHole: true, glow: true,
             blackHoleMass: mass, blackHoleRadius: radius,
             properties: { mass, weight: mass, initialMass: mass, accretion: 0, radiusScale: 1, hawkingAge: 0, hawkingLifetime, hawkingTimer: hawkingLifetime },
             renderer: function(pixel, ctx) {
                 const massScale = Math.sqrt(Math.max(1, (Number(pixel.mass) || mass) / mass));
                 const size = Math.min(5, 1 + (massScale - 1) * 0.45 + Math.log2(Math.max(1, Number(pixel.radiusScale) || 1)) * 0.6);
+                const centerX = canvasCoord(pixel.x + 0.5);
+                const centerY = canvasCoord(pixel.y + 0.5);
                 ctx.beginPath();
-                ctx.arc(canvasCoord(pixel.x + 0.5), canvasCoord(pixel.y + 0.5), pixelSize * size, 0, Math.PI * 2);
-                ctx.strokeStyle = pixel.accretion > 0 ? "#ff9b32" : "#6abfff";
-                ctx.globalAlpha = Math.min(0.65, 0.15 + (pixel.radiusScale || 1) * 0.08);
-                ctx.lineWidth = Math.max(1, pixelSize * 0.15);
+                ctx.arc(centerX, centerY, pixelSize * size, 0, Math.PI * 2);
+                ctx.strokeStyle = pixel.accretion > 0 ? "#ff9b32" : "#b27cff";
+                ctx.globalAlpha = 0.8;
+                ctx.lineWidth = Math.max(2, pixelSize * 0.3);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, pixelSize * Math.max(1.5, size * 0.72), 0, Math.PI * 2);
+                ctx.strokeStyle = "#59e5ff";
+                ctx.globalAlpha = 0.5;
+                ctx.lineWidth = Math.max(1, pixelSize * 0.12);
                 ctx.stroke();
                 ctx.globalAlpha = 1;
-                drawSquare(ctx, "#000000", pixel.x, pixel.y);
+                drawSquare(ctx, "#090610", pixel.x, pixel.y);
             },
             desc,
             onShiftSelect: function() {
@@ -707,6 +772,150 @@
     addBlackHole("intermediate_black_hole", "Intermediate-Mass Black Hole", 100, 8, 16000, 60, false, "An intermediate-mass black hole with a larger accretion radius.");
     addBlackHole("supermassive_black_hole", "Supermassive Black Hole", 1000, 10, 40000, 120, false, "A massive black hole with a very long Hawking lifetime.");
     addBlackHole("rotating_black_hole", "Rotating (Kerr) Black Hole", 25, 7, 12000, 30, true, "A spinning black hole that launches opposing relativistic jets.");
+
+    elements.white_hole = {
+        name: "White Hole", color: ["#ffffff", "#d9f7ff", "#b8ddff"], behavior: behaviors.WALL,
+        category: "blackholes", state: "solid", temp: 100000, density: 999999999, glow: true,
+        spaceGravityMass: 25, spaceGravityReach: 12, spaceOrbiting: true,
+        properties: { age: 0 },
+        tick: function(pixel) {
+            pixel.age++;
+            if (pixel.age % 12 !== 0) return;
+            for (let i = 0; i < 3; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const x = pixel.x + Math.round(Math.cos(angle) * 2);
+                const y = pixel.y + Math.round(Math.sin(angle) * 2);
+                if (isEmpty(x, y)) tryCreate(Math.random() < 0.5 ? "light" : "cosmic_ray", x, y);
+            }
+        },
+        renderer: function(pixel, ctx) {
+            const x = canvasCoord(pixel.x + 0.5), y = canvasCoord(pixel.y + 0.5);
+            ctx.beginPath();
+            ctx.arc(x, y, pixelSize * 2.4, 0, Math.PI * 2);
+            ctx.strokeStyle = "#b8f5ff";
+            ctx.globalAlpha = 0.8;
+            ctx.lineWidth = Math.max(2, pixelSize * 0.25);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(x, y, pixelSize * 1.5, 0, Math.PI * 2);
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = Math.max(1, pixelSize * 0.12);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+            drawSquare(ctx, "#d9f7ff", pixel.x, pixel.y);
+        },
+        desc: "A hypothetical object that ejects matter and radiation rather than allowing anything to enter."
+    };
+
+    elements.wormhole = {
+        name: "Wormhole", color: ["#38e6ff", "#b67bff", "#ffffff"], behavior: behaviors.WALL,
+        category: "space", state: "solid", temp: 10000, density: 999999, glow: true,
+        isWormhole: true, spaceOrbiting: false, properties: { channel: 0, age: 0 },
+        onShiftSelect: function() {
+            promptInput("Wormhole channel (matching channels connect):", function(value) {
+                const channel = Number(value);
+                if (!Number.isSafeInteger(channel) || channel < 0) {
+                    logMessage("Wormhole channel must be a non-negative whole number.");
+                    return;
+                }
+                currentElementProp = { channel };
+            }, "Wormhole Channel");
+        },
+        hoverStat: pixel => `Channel: ${pixel.channel || 0} | Pair with another endpoint on this channel`,
+        tick: function(pixel) {
+            pixel.age++;
+            pixel.color = pixel.age % 12 < 6 ? "#38e6ff" : "#b67bff";
+        },
+        renderer: function(pixel, ctx) {
+            const x = canvasCoord(pixel.x + 0.5), y = canvasCoord(pixel.y + 0.5);
+            const phase = (pixelTicks % 24) / 24;
+            for (let i = 0; i < 3; i++) {
+                ctx.beginPath();
+                ctx.ellipse(x, y, pixelSize * (1.3 + i * 0.45), pixelSize * (0.65 + i * 0.25), phase * Math.PI * 2 + i, 0, Math.PI * 2);
+                ctx.strokeStyle = i % 2 ? "#b67bff" : "#38e6ff";
+                ctx.globalAlpha = 0.75 - i * 0.15;
+                ctx.lineWidth = Math.max(1, pixelSize * 0.12);
+                ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
+            drawSquare(ctx, "#171027", pixel.x, pixel.y);
+        },
+        desc: "Pair two wormholes on the same channel; nearby matter travels between their mouths."
+    };
+
+    elements.quasi_star = {
+        name: "Quasi-Star", color: ["#ffb347", "#ff6d3a", "#ffe4a8"], behavior: behaviors.WALL, stellarFuelMax: 1200,
+        category: "stars", state: "gas", temp: 12000, density: 500, glow: true,
+        properties: { age: 0, fuel: 1200, fuelMax: 1200 },
+        tick: function(pixel) {
+            pixel.age++;
+            pixel.fuel = Math.max(0, pixel.fuel - 1);
+            emitStellarLight(pixel, 3, 0.45);
+            if (pixelTicks % 14 === 0) {
+                const angle = Math.random() * Math.PI * 2;
+                const x = pixel.x + Math.round(Math.cos(angle) * 2);
+                const y = pixel.y + Math.round(Math.sin(angle) * 2);
+                if (isEmpty(x, y)) tryCreate("accretion_plasma", x, y);
+            }
+            if (pixel.fuel <= 0) changePixel(pixel, "stellar_black_hole");
+        },
+        hoverStat: pixel => `Envelope fuel: ${Math.max(0, pixel.fuel)}/${pixel.fuelMax} | Collapsing core`,
+        desc: "A hypothetical young object: a compact core grows inside an enormous, luminous gas envelope."
+    };
+
+    addBlackHole("quasi_black_hole", "Quasi-Black Hole (Gravastar)", 8, 5, 14000, 50, false,
+        "A speculative ultra-compact object with a hard exotic-matter surface instead of a classical event horizon.");
+    elements.quasi_black_hole.color = ["#422a63", "#7650a8", "#b889ff"];
+
+    elements.strange_star = {
+        name: "Strange Star", color: ["#aaffee", "#72d9ff"], behavior: behaviors.WALL,
+        category: "remnants", state: "solid", temp: 900000, density: 80000000,
+        spaceGravityMass: 35, spaceGravityReach: 13, glow: true,
+        desc: "A hypothetical compact star made partly or entirely of strange quark matter."
+    };
+
+    elements.neutronium = {
+        name: "Neutronium", color: ["#9ab8c8", "#d4e5ef"], behavior: behaviors.WALL,
+        category: "remnants", state: "solid", temp: 500000, density: 100000000,
+        glow: true, tempHigh: 1e9, stateHigh: "neutron_star",
+        desc: "An illustrative ultra-dense neutron-star material."
+    };
+
+    elements.supernova_remnant = {
+        name: "Supernova Remnant", color: ["#ff7755", "#bb88ff", "#66ddff"], behavior: behaviors.GAS,
+        category: "remnants", state: "gas", temp: 4000, density: 0.4, glow: true,
+        reactions: {
+            "hydrogen": { elem1: "helium", chance: 0.02 },
+            "cosmic_dust": { elem1: "cosmic_dust", chance: 0.03 }
+        },
+        desc: "Expanding, enriched debris left behind by a stellar explosion."
+    };
+
+    elements.planetary_nebula = {
+        name: "Planetary Nebula", color: ["#55ddcc", "#aaffee", "#bb88ff"], behavior: behaviors.GAS,
+        category: "remnants", state: "gas", temp: 1200, density: 0.3, glow: true,
+        reactions: { "hydrogen": { elem1: "helium", chance: 0.01 } },
+        desc: "A glowing shell of gas shed by an aging low- or intermediate-mass star."
+    };
+
+    elements.asteroid_belt = {
+        name: "Asteroid Belt", color: ["#997766", "#bba088", "#776655"], behavior: behaviors.POWDER,
+        category: "planets", state: "solid", density: 2200, temp: -100, spaceOrbiting: true,
+        desc: "A cluster of small orbiting rocky bodies."
+    };
+
+    [
+        "quasi_star", "white_hole", "strange_star", "neutronium",
+        "supernova_remnant", "planetary_nebula", "asteroid_belt"
+    ].forEach(function(id) {
+        elements[id].spaceOrbiting = true;
+        if (elements[id].spaceGravityMass === undefined) {
+            elements[id].spaceGravityMass = id === "quasi_star" ? 20 : 2;
+        }
+        if (elements[id].spaceGravityReach === undefined) {
+            elements[id].spaceGravityReach = id === "quasi_star" ? 18 : 8;
+        }
+    });
 
     // 4. CUSTOM PLANETS & HABITABLE BIOSPHERE
     elements.planet_core = {
