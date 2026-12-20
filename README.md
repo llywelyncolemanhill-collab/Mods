@@ -5,7 +5,7 @@ Add mod
 
 Use the official Sandboxels site at `https://sandboxels.r74n.com/` (not a third-party embed such as neal.fun). In **Mods**, remove older entries for this mod, add the version-pinned URL below, and refresh. A pinned commit avoids CDN/browser caching an older copy. Do not use the GitHub raw URL, which serves `.js` files as `text/plain` and may be blocked by the browser. Elements are grouped into **Stars**, **Remnants**, **Blackholes**, **Planets**, and **Space** categories.
 
-`https://cdn.jsdelivr.net/gh/llywelyncolemanhill-collab/Mods@096adb3eb7b799158c0e02e83487ea62e7ae5428/realistic_stars.js`
+`https://cdn.jsdelivr.net/gh/llywelyncolemanhill-collab/Mods@17bca198508c7bda521a16b18a31c4d0aee5e959/realistic_stars.js`
 
 Stars expose their current and starting fuel, evolutionary stage, and remaining fuel percentage in hover information. On touchscreens, select **Stellar Fuel Scanner** in the **Stars** tab and tap a star to put its fuel and stage in the message log. Stars also emit light and solar wind. Molecular clouds can collapse into protostars, and protostars can form a protoplanetary disk.
 
