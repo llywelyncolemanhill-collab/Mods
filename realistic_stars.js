@@ -1,4 +1,4 @@
-// Realistic Stars & Planets Mod for Sandboxels (v5.3)
+// Realistic Stars & Planets Mod for Sandboxels (v5.4)
 (function() {
     function getStarFuelStatus(pixel) {
         const definition = elements[pixel.element];
@@ -340,6 +340,7 @@
                         if (pixelMap[x][y] !== target) continue;
                         const distance = Math.max(Math.abs(dx), Math.abs(dy));
                         const targetDefinition = elements[target.element];
+                        if (!targetDefinition.isBlackHole && Number.isFinite(target.start) && pixelTicks - target.start < 90) continue;
                         if (targetDefinition.isBlackHole) {
                             const targetMass = Math.max(targetDefinition.blackHoleMass, Number(target.mass) || targetDefinition.blackHoleMass);
                             const winsTie = p.mass === targetMass && (p.y < target.y || (p.y === target.y && p.x < target.x));
@@ -362,11 +363,9 @@
                             p.weight = p.mass;
                             p.radiusScale = (Number(p.radiusScale) || 1) + 0.01;
                             emitAccretionGlow(p);
-                        } else if (distance <= 2 && target.element !== "accretion_plasma" && Math.random() < 0.15) {
-                            changePixel(target, "accretion_plasma");
-                        } else if (targetDefinition.spaceOrbiting) {
+                        } else if (target.element === "accretion_plasma" || targetDefinition.spaceOrbiting) {
                             continue;
-                        } else if (Math.random() < 0.3) {
+                        } else if (Math.random() < (distance <= 2 ? 0.06 : 0.025)) {
                             tryMove(target, x - Math.sign(dx), y - Math.sign(dy));
                         }
                     }
@@ -392,6 +391,9 @@
                         const jet = tryCreate("relativistic_jet", p.x, p.y + direction * 3);
                         if (jet) jet.direction = direction;
                     }
+                } else if (p.accretion > 0 && pixelTicks % 24 === 0) {
+                    const jet = tryCreate("relativistic_jet", p.x, p.y + 3);
+                    if (jet) jet.direction = 1;
                 }
             }
         };
