@@ -1,4 +1,4 @@
-// Realistic Stars & Planets Mod for Sandboxels (v5.1)
+// Realistic Stars & Planets Mod for Sandboxels (v5.2)
 (function() {
     function getStarFuelStatus(pixel) {
         const definition = elements[pixel.element];
@@ -9,7 +9,10 @@
     }
 
     function getMeterBar(value, maxValue) {
-        const filled = Math.round(Math.max(0, Math.min(1, value / maxValue)) * 10);
+        const ratio = Number.isFinite(value) && Number.isFinite(maxValue) && maxValue > 0
+            ? Math.max(0, Math.min(1, value / maxValue))
+            : 0;
+        const filled = Math.round(ratio * 10);
         return `[${"#".repeat(filled)}${"-".repeat(10 - filled)}]`;
     }
 
@@ -53,8 +56,10 @@
                 meter = document.createElement("span");
                 meter.id = "stat-space-meter";
                 meter.className = "stat";
+                meter.style.whiteSpace = "nowrap";
             }
             if (meter.textContent !== text) meter.textContent = text;
+            meter.title = text;
             const temperature = document.getElementById("stat-temperature");
             if (temperature && (meter.parentNode !== statsDiv || meter.nextElementSibling !== temperature)) {
                 statsDiv.insertBefore(meter, temperature);
@@ -194,41 +199,53 @@
                 if (rendered >= 120) break;
                 const trail = body.orbitTrail;
                 if (!trail || trail.length < 2 || body.del) continue;
-                ctx.beginPath();
-                ctx.moveTo(canvasCoord(trail[0][0] + 0.5), canvasCoord(trail[0][1] + 0.5));
-                for (let i = 1; i < trail.length; i++) {
-                    ctx.lineTo(canvasCoord(trail[i][0] + 0.5), canvasCoord(trail[i][1] + 0.5));
+                const color = elements[body.element].isBlackHole ? "#a879ff" : "#62dfff";
+                for (const point of trail) {
+                    drawSquare(ctx, color, point[0], point[1], 1, 0.35);
                 }
-                ctx.strokeStyle = elements[body.element].isBlackHole ? "#a879ff" : "#62dfff";
-                ctx.globalAlpha = 0.35;
-                ctx.lineWidth = Math.max(1, pixelSize * 0.08);
-                ctx.stroke();
                 rendered++;
             }
             ctx.globalAlpha = 1;
         });
     }
 
-    if (typeof renderEachPixel === "function") {
-        renderEachPixel(function(pixel, ctx) {
-            const definition = elements[pixel.element];
-            if (!definition || !definition.isWormhole) return;
-            const x = canvasCoord(pixel.x + 0.5);
-            const y = canvasCoord(pixel.y + 0.5);
-            const phase = (pixelTicks % 24) / 24 * Math.PI * 2;
-            ctx.save();
-            ctx.beginPath();
-            ctx.ellipse(x, y, pixelSize * 1.8, pixelSize * 0.9, phase, 0, Math.PI * 2);
-            ctx.strokeStyle = "#32f4ff";
-            ctx.globalAlpha = 1;
-            ctx.lineWidth = Math.max(2, pixelSize * 0.22);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.ellipse(x, y, pixelSize * 1.25, pixelSize * 0.62, -phase, 0, Math.PI * 2);
-            ctx.strokeStyle = "#ff66fa";
-            ctx.lineWidth = Math.max(1, pixelSize * 0.14);
-            ctx.stroke();
-            ctx.restore();
+    if (typeof renderPostPixel === "function") {
+        renderPostPixel(function(ctx) {
+            let rendered = 0;
+            for (const pixel of currentPixels) {
+                if (rendered >= 160) break;
+                if (!pixel || pixel.del || !pixelMap[pixel.x] || pixelMap[pixel.x][pixel.y] !== pixel) continue;
+
+                const definition = elements[pixel.element];
+                if (!definition || (!definition.isBlackHole && !definition.isWormhole && !definition.isWhiteHole)) continue;
+                const centerColor = definition.isBlackHole ? "#090610" : definition.isWhiteHole ? "#ffffff" : "#101024";
+                const pulse = Math.floor(pixelTicks / 12) % 2;
+                const radius = definition.isWormhole || definition.isWhiteHole
+                    ? 2
+                    : Math.min(4, Math.max(1, Math.ceil(Math.log2(Math.max(1, (Number(pixel.mass) || definition.blackHoleMass) / definition.blackHoleMass)))) + Math.floor(Math.log2(Math.max(1, Number(pixel.radiusScale) || 1))));
+
+                for (let layer = radius; layer >= 1; layer--) {
+                    const color = definition.isWhiteHole
+                        ? (layer % 2 ? "#b8f5ff" : "#ffffff")
+                        : definition.isWormhole
+                        ? (layer % 2 ? "#32f4ff" : "#ff66fa")
+                        : (layer % 2 ? "#b27cff" : "#59e5ff");
+                    const opacity = layer === radius ? 0.85 : 0.65;
+                    for (let offset = -layer; offset <= layer; offset++) {
+                        if (Math.abs(offset) === layer || ((offset + pixelTicks) % 2 === 0)) {
+                            drawSquare(ctx, color, pixel.x + offset, pixel.y - layer, 1, opacity);
+                            drawSquare(ctx, color, pixel.x + offset, pixel.y + layer, 1, opacity);
+                            drawSquare(ctx, color, pixel.x - layer, pixel.y + offset, 1, opacity);
+                            drawSquare(ctx, color, pixel.x + layer, pixel.y + offset, 1, opacity);
+                        }
+                    }
+                }
+                drawSquare(ctx, centerColor, pixel.x, pixel.y);
+                if (definition.isWormhole || definition.isWhiteHole) {
+                    drawSquare(ctx, pulse ? "#ffffff" : "#32f4ff", pixel.x, pixel.y, 0.55);
+                }
+                rendered++;
+            }
         });
     }
 
@@ -258,10 +275,10 @@
 
     function emitAccretionGlow(pixel) {
         pixel.accretion = (pixel.accretion || 0) + 1;
-        const count = Math.min(6, 1 + Math.floor(pixel.accretion / 2));
+        const count = Math.min(3, 1 + Math.floor(pixel.accretion / 4));
         for (let i = 0; i < count; i++) {
             const angle = Math.random() * Math.PI * 2;
-            const distance = 2 + Math.floor(Math.random() * 2);
+            const distance = 1 + Math.floor(Math.random() * 2);
             const x = Math.round(pixel.x + Math.cos(angle) * distance);
             const y = Math.round(pixel.y + Math.sin(angle) * distance);
             if (isEmpty(x, y)) {
@@ -277,26 +294,6 @@
             state: "solid", temp: -273, density: 999999999, isBlackHole: true, glow: true,
             blackHoleMass: mass, blackHoleRadius: radius,
             properties: { mass, weight: mass, initialMass: mass, accretion: 0, radiusScale: 1, hawkingAge: 0, hawkingLifetime, hawkingTimer: hawkingLifetime },
-            renderer: function(pixel, ctx) {
-                const massScale = Math.sqrt(Math.max(1, (Number(pixel.mass) || mass) / mass));
-                const size = Math.min(5, 1 + (massScale - 1) * 0.45 + Math.log2(Math.max(1, Number(pixel.radiusScale) || 1)) * 0.6);
-                const centerX = canvasCoord(pixel.x + 0.5);
-                const centerY = canvasCoord(pixel.y + 0.5);
-                ctx.beginPath();
-                ctx.arc(centerX, centerY, pixelSize * size, 0, Math.PI * 2);
-                ctx.strokeStyle = pixel.accretion > 0 ? "#ff9b32" : "#b27cff";
-                ctx.globalAlpha = 0.8;
-                ctx.lineWidth = Math.max(2, pixelSize * 0.3);
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.arc(centerX, centerY, pixelSize * Math.max(1.5, size * 0.72), 0, Math.PI * 2);
-                ctx.strokeStyle = "#59e5ff";
-                ctx.globalAlpha = 0.5;
-                ctx.lineWidth = Math.max(1, pixelSize * 0.12);
-                ctx.stroke();
-                ctx.globalAlpha = 1;
-                drawSquare(ctx, "#090610", pixel.x, pixel.y);
-            },
             desc,
             onShiftSelect: function() {
                 promptInput("Set Hawking lifetime in simulation ticks:", function(value) {
@@ -597,7 +594,7 @@
     elements.accretion_plasma = {
         name: "Accretion Disk", color: ["#ffaa00", "#ff5500", "#ffffaa"], behavior: behaviors.GAS,
         category: "remnants", state: "gas", temp: 25000, density: 1, glow: true,
-        properties: { life: 80 },
+        properties: { life: 32 },
         tick: function(p) {
             if (--p.life <= 0) deletePixel(p.x, p.y);
         }
@@ -808,7 +805,7 @@
     elements.white_hole = {
         name: "White Hole", color: ["#ffffff", "#d9f7ff", "#b8ddff"], behavior: behaviors.WALL,
         category: "blackholes", state: "solid", temp: 100000, density: 999999999, glow: true,
-        spaceGravityMass: 25, spaceGravityReach: 12, spaceOrbiting: true,
+        spaceGravityMass: 25, spaceGravityReach: 12, spaceOrbiting: true, isWhiteHole: true,
         properties: { age: 0 },
         tick: function(pixel) {
             pixel.age++;
@@ -819,22 +816,6 @@
                 const y = pixel.y + Math.round(Math.sin(angle) * 2);
                 if (isEmpty(x, y)) tryCreate(Math.random() < 0.5 ? "light" : "cosmic_ray", x, y);
             }
-        },
-        renderer: function(pixel, ctx) {
-            const x = canvasCoord(pixel.x + 0.5), y = canvasCoord(pixel.y + 0.5);
-            ctx.beginPath();
-            ctx.arc(x, y, pixelSize * 2.4, 0, Math.PI * 2);
-            ctx.strokeStyle = "#b8f5ff";
-            ctx.globalAlpha = 0.8;
-            ctx.lineWidth = Math.max(2, pixelSize * 0.25);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.arc(x, y, pixelSize * 1.5, 0, Math.PI * 2);
-            ctx.strokeStyle = "#ffffff";
-            ctx.lineWidth = Math.max(1, pixelSize * 0.12);
-            ctx.stroke();
-            ctx.globalAlpha = 1;
-            drawSquare(ctx, "#d9f7ff", pixel.x, pixel.y);
         },
         desc: "A hypothetical object that ejects matter and radiation rather than allowing anything to enter."
     };

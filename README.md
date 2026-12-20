@@ -13,6 +13,6 @@ When pointing at a star or black hole, the fuel or weight meter appears in the s
 
 Black holes emit Hawking radiation and eventually evaporate. Shift-select a black-hole element to set its lifetime in simulation ticks; accreting matter increases its mass and extends its lifetime. The rotating black hole also launches relativistic jets. Neutron stars that accrete enough nearby material collapse into stellar black holes.
 
-Black holes have a visible purple event-horizon color even when custom textures are disabled. Wormholes are ambient-temperature and have bright cyan-magenta rings visible even with custom textures disabled. Place two on the same channel (shift-select to change a wormhole's channel) to transport nearby pixels between them. The mod also adds white holes, quasi-stars, gravastars, orbit trails, strange stars, supernova remnants, and more.
+Black holes keep Sandboxels' native pixel rendering, with a square-pixel halo and a dark core drawn above the accretion glow. Their accretion glow is deliberately sparse so it does not hide the hole. Fuel and weight/gravity meters appear while hovering over a star or black hole. Wormholes are ambient-temperature with bright cyan-magenta pixel rings. Place two on the same channel (shift-select to change a wormhole's channel) to transport nearby pixels between them. The mod also adds white holes, quasi-stars, gravastars, pixel orbit trails, strange stars, supernova remnants, and more.
 
 The mod now includes more than 60 space elements across the five categories.
