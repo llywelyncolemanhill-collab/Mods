@@ -1,4 +1,4 @@
-// Realistic Stars & Planets Mod for Sandboxels (v4.1)
+// Realistic Stars & Planets Mod for Sandboxels (v4.2)
 (function() {
     function getStarFuelStatus(pixel) {
         const definition = elements[pixel.element];
@@ -22,6 +22,7 @@
         if (!statsDiv || typeof MutationObserver === "undefined") return;
 
         const updateSpaceMeter = function() {
+            if (typeof mousePos === "undefined" || typeof pixelMap === "undefined") return;
             const x = mousePos && mousePos.x;
             const y = mousePos && mousePos.y;
             const pixel = pixelMap[x] && pixelMap[x][y];
@@ -51,7 +52,7 @@
             }
             if (meter.textContent !== text) meter.textContent = text;
             const temperature = document.getElementById("stat-temperature");
-            if (temperature && (meter.parentNode !== statsDiv || statsDiv.children[statsDiv.children.indexOf(meter) + 1] !== temperature)) {
+            if (temperature && (meter.parentNode !== statsDiv || meter.nextElementSibling !== temperature)) {
                 statsDiv.insertBefore(meter, temperature);
             }
             else if (!meter.parentNode) statsDiv.appendChild(meter);
@@ -62,15 +63,20 @@
     });
 
     runEveryTick(function() {
-        if (pixelTicks % 3 !== 0 || !currentPixels || !pixelMap) return;
+        if (pixelTicks % 6 !== 0 || !currentPixels || !pixelMap) return;
 
-        const attractors = currentPixels.filter(function(pixel) {
+        const attractors = [];
+        const orbiting = [];
+        for (const pixel of currentPixels) {
+            if (!pixel || pixel.del) continue;
             const definition = elements[pixel.element];
-            return !pixel.del && (definition.isBlackHole || definition.spaceGravityMass);
-        }).slice(0, 40);
-        const orbiting = currentPixels.filter(function(pixel) {
-            return !pixel.del && elements[pixel.element].spaceOrbiting;
-        }).slice(0, 300);
+            if (!definition) continue;
+            if (attractors.length < 40 && (definition.isBlackHole || definition.spaceGravityMass)) {
+                attractors.push(pixel);
+            }
+            if (orbiting.length < 300 && definition.spaceOrbiting) orbiting.push(pixel);
+            if (attractors.length === 40 && orbiting.length === 300) break;
+        }
 
         for (const body of orbiting) {
             if (body.del || !pixelMap[body.x] || pixelMap[body.x][body.y] !== body) continue;
@@ -106,7 +112,7 @@
             const distance = Math.sqrt(source.distanceSquared);
             const sourceId = `${source.pixel.element}:${source.pixel.x}:${source.pixel.y}`;
             if (body.orbitSource !== sourceId || !Number.isFinite(body.orbitVx) || !Number.isFinite(body.orbitVy)) {
-                const speed = Math.min(0.65, Math.sqrt(0.03 * source.mass / distance));
+                const speed = Math.min(0.45, Math.sqrt(0.03 * source.mass / distance));
                 body.orbitVx = -(source.dy / distance) * speed;
                 body.orbitVy = (source.dx / distance) * speed;
                 body.orbitX = 0;
@@ -115,12 +121,12 @@
             }
 
             const acceleration = Math.min(0.08, 0.03 * source.mass / source.distanceSquared);
-            body.orbitVx += (source.dx / distance) * acceleration * 3;
-            body.orbitVy += (source.dy / distance) * acceleration * 3;
-            body.orbitVx = Math.max(-0.75, Math.min(0.75, body.orbitVx));
-            body.orbitVy = Math.max(-0.75, Math.min(0.75, body.orbitVy));
-            body.orbitX += body.orbitVx * 3;
-            body.orbitY += body.orbitVy * 3;
+            body.orbitVx += (source.dx / distance) * acceleration * 6;
+            body.orbitVy += (source.dy / distance) * acceleration * 6;
+            body.orbitVx = Math.max(-0.5, Math.min(0.5, body.orbitVx));
+            body.orbitVy = Math.max(-0.5, Math.min(0.5, body.orbitVy));
+            body.orbitX = Math.max(-1, Math.min(1, body.orbitX + body.orbitVx * 6));
+            body.orbitY = Math.max(-1, Math.min(1, body.orbitY + body.orbitVy * 6));
 
             const stepX = Math.abs(body.orbitX) >= 1 ? Math.sign(body.orbitX) : 0;
             const stepY = Math.abs(body.orbitY) >= 1 ? Math.sign(body.orbitY) : 0;
@@ -215,50 +221,52 @@
 
                 p.hawkingAge++;
                 p.weight = p.mass;
-                const captureRadius = getBlackHoleReach(p);
-                const radiusSquared = captureRadius * captureRadius;
-                const nearbyPixels = [];
-                for (let dx = -captureRadius; dx <= captureRadius; dx++) for (let dy = -captureRadius; dy <= captureRadius; dy++) {
-                    if ((!dx && !dy) || dx * dx + dy * dy > radiusSquared) continue;
-                    const x = p.x + dx, y = p.y + dy;
-                    if (isEmpty(x, y, true)) continue;
-                    const target = pixelMap[x][y];
-                    if (!target || target.element === "relativistic_jet" || target.element === "hawking_radiation") continue;
-                    nearbyPixels.push({ target, x, y, dx, dy });
-                }
+                if (pixelTicks % 4 === 0) {
+                    const captureRadius = getBlackHoleReach(p);
+                    const radiusSquared = captureRadius * captureRadius;
+                    const nearbyPixels = [];
+                    for (let dx = -captureRadius; dx <= captureRadius; dx++) for (let dy = -captureRadius; dy <= captureRadius; dy++) {
+                        if ((!dx && !dy) || dx * dx + dy * dy > radiusSquared) continue;
+                        const x = p.x + dx, y = p.y + dy;
+                        if (isEmpty(x, y, true)) continue;
+                        const target = pixelMap[x][y];
+                        if (!target || target.element === "relativistic_jet" || target.element === "hawking_radiation") continue;
+                        nearbyPixels.push({ target, x, y, dx, dy });
+                    }
 
-                for (const { target, x, y, dx, dy } of nearbyPixels) {
-                    if (pixelMap[x][y] !== target) continue;
-                    const distance = Math.max(Math.abs(dx), Math.abs(dy));
-                    const targetDefinition = elements[target.element];
-                    if (targetDefinition.isBlackHole) {
-                        const targetMass = Math.max(targetDefinition.blackHoleMass, Number(target.mass) || targetDefinition.blackHoleMass);
-                        const winsTie = p.mass === targetMass && (p.y < target.y || (p.y === target.y && p.x < target.x));
-                        if (p.mass < targetMass || (p.mass === targetMass && !winsTie)) continue;
+                    for (const { target, x, y, dx, dy } of nearbyPixels) {
+                        if (pixelMap[x][y] !== target) continue;
+                        const distance = Math.max(Math.abs(dx), Math.abs(dy));
+                        const targetDefinition = elements[target.element];
+                        if (targetDefinition.isBlackHole) {
+                            const targetMass = Math.max(targetDefinition.blackHoleMass, Number(target.mass) || targetDefinition.blackHoleMass);
+                            const winsTie = p.mass === targetMass && (p.y < target.y || (p.y === target.y && p.x < target.x));
+                            if (p.mass < targetMass || (p.mass === targetMass && !winsTie)) continue;
+                            if (distance <= 1) {
+                                p.mass += targetMass;
+                                p.weight = p.mass;
+                                p.accretion += Number(target.accretion) || 0;
+                                p.radiusScale = (Number(p.radiusScale) || 1) * 2;
+                                deletePixel(x, y);
+                                emitAccretionGlow(p);
+                            } else if (Math.random() < 0.35) {
+                                tryMove(target, x - Math.sign(dx), y - Math.sign(dy));
+                            }
+                            continue;
+                        }
                         if (distance <= 1) {
-                            p.mass += targetMass;
-                            p.weight = p.mass;
-                            p.accretion += Number(target.accretion) || 0;
-                            p.radiusScale = (Number(p.radiusScale) || 1) * 2;
                             deletePixel(x, y);
+                            p.mass += 1;
+                            p.weight = p.mass;
+                            p.radiusScale = (Number(p.radiusScale) || 1) + 0.01;
                             emitAccretionGlow(p);
-                        } else if (pixelTicks % 6 === 0 && Math.random() < 0.35) {
+                        } else if (distance <= 2 && target.element !== "accretion_plasma" && Math.random() < 0.15) {
+                            changePixel(target, "accretion_plasma");
+                        } else if (targetDefinition.spaceOrbiting) {
+                            continue;
+                        } else if (Math.random() < 0.3) {
                             tryMove(target, x - Math.sign(dx), y - Math.sign(dy));
                         }
-                        continue;
-                    }
-                    if (distance <= 1) {
-                        deletePixel(x, y);
-                        p.mass += 1;
-                        p.weight = p.mass;
-                        p.radiusScale = (Number(p.radiusScale) || 1) + 0.01;
-                        emitAccretionGlow(p);
-                    } else if (distance <= 2 && target.element !== "accretion_plasma" && Math.random() < 0.15) {
-                        changePixel(target, "accretion_plasma");
-                    } else if (targetDefinition.spaceOrbiting) {
-                        continue;
-                    } else if (Math.random() < 0.3) {
-                        tryMove(target, x - Math.sign(dx), y - Math.sign(dy));
                     }
                 }
 
