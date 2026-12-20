@@ -1,4 +1,4 @@
-// Realistic Stars & Planets Mod for Sandboxels (v5.0)
+// Realistic Stars & Planets Mod for Sandboxels (v5.1)
 (function() {
     function getStarFuelStatus(pixel) {
         const definition = elements[pixel.element];
@@ -6,6 +6,11 @@
         if (!maxFuel || !Number.isFinite(pixel.fuel)) return "Fuel data unavailable";
         const fuel = Math.max(0, Math.ceil(pixel.fuel));
         return `${fuel}/${maxFuel} (${Math.max(0, Math.ceil((fuel / maxFuel) * 100))}%)`;
+    }
+
+    function getMeterBar(value, maxValue) {
+        const filled = Math.round(Math.max(0, Math.min(1, value / maxValue)) * 10);
+        return `[${"#".repeat(filled)}${"-".repeat(10 - filled)}]`;
     }
 
     function getBlackHoleReach(pixel) {
@@ -19,25 +24,24 @@
 
     runAfterLoad(function() {
         const statsDiv = document.getElementById("stats");
-        if (!statsDiv || typeof MutationObserver === "undefined") return;
+        if (!statsDiv) return;
 
         const updateSpaceMeter = function() {
             if (typeof mousePos === "undefined" || typeof pixelMap === "undefined") return;
             const x = mousePos && mousePos.x;
             const y = mousePos && mousePos.y;
             const pixel = pixelMap[x] && pixelMap[x][y];
+            const definition = pixel && elements[pixel.element];
             let text = "";
 
-            if (pixel && elements[pixel.element].stellarFuelMax) {
-                const currentFuel = Number.isFinite(pixel.fuel) ? pixel.fuel : elements[pixel.element].stellarFuelMax;
-                const percent = Math.max(0, Math.min(100, Math.ceil((currentFuel / (pixel.fuelMax || elements[pixel.element].stellarFuelMax)) * 100)));
-                const filled = Math.round(percent / 10);
-                text = `Fuel [${"#".repeat(filled)}${"-".repeat(10 - filled)}] ${getStarFuelStatus(pixel)}`;
-            } else if (pixel && elements[pixel.element].isBlackHole) {
-                const weight = Math.max(0, Number(pixel.weight) || Number(pixel.mass) || elements[pixel.element].blackHoleMass || 0);
+            if (definition && definition.stellarFuelMax) {
+                const maxFuel = pixel.fuelMax || definition.stellarFuelMax;
+                const currentFuel = Number.isFinite(pixel.fuel) ? pixel.fuel : maxFuel;
+                text = `Fuel ${getMeterBar(currentFuel, maxFuel)} ${getStarFuelStatus(pixel)}`;
+            } else if (definition && definition.isBlackHole) {
+                const weight = Math.max(0, Number(pixel.weight) || Number(pixel.mass) || definition.blackHoleMass || 0);
                 const reach = getBlackHoleReach(pixel);
-                const filled = Math.round(reach / 24 * 10);
-                text = `Weight [${"#".repeat(filled)}${"-".repeat(10 - filled)}] ${weight.toFixed(1)} | Gravity ${reach}px`;
+                text = `Weight ${getMeterBar(reach, 24)} ${weight.toFixed(1)} | Gravity ${reach}px`;
             }
 
             let meter = document.getElementById("stat-space-meter");
@@ -58,7 +62,12 @@
             else if (!meter.parentNode) statsDiv.appendChild(meter);
         };
 
-        new MutationObserver(updateSpaceMeter).observe(statsDiv, { childList: true });
+        if (typeof MutationObserver !== "undefined") {
+            new MutationObserver(updateSpaceMeter).observe(statsDiv, { childList: true });
+        }
+        document.addEventListener("mousemove", updateSpaceMeter);
+        document.addEventListener("touchmove", updateSpaceMeter, { passive: true });
+        runEveryTick(updateSpaceMeter);
         updateSpaceMeter();
     });
 
@@ -200,6 +209,29 @@
         });
     }
 
+    if (typeof renderEachPixel === "function") {
+        renderEachPixel(function(pixel, ctx) {
+            const definition = elements[pixel.element];
+            if (!definition || !definition.isWormhole) return;
+            const x = canvasCoord(pixel.x + 0.5);
+            const y = canvasCoord(pixel.y + 0.5);
+            const phase = (pixelTicks % 24) / 24 * Math.PI * 2;
+            ctx.save();
+            ctx.beginPath();
+            ctx.ellipse(x, y, pixelSize * 1.8, pixelSize * 0.9, phase, 0, Math.PI * 2);
+            ctx.strokeStyle = "#32f4ff";
+            ctx.globalAlpha = 1;
+            ctx.lineWidth = Math.max(2, pixelSize * 0.22);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.ellipse(x, y, pixelSize * 1.25, pixelSize * 0.62, -phase, 0, Math.PI * 2);
+            ctx.strokeStyle = "#ff66fa";
+            ctx.lineWidth = Math.max(1, pixelSize * 0.14);
+            ctx.stroke();
+            ctx.restore();
+        });
+    }
+
     function emitSolarWind(pixel, chance) {
         if (pixelTicks % 12 !== 0 || Math.random() >= chance) return;
         const directions = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
@@ -276,7 +308,7 @@
                     currentElementProp = { hawkingLifetime: lifetime, hawkingTimer: lifetime, hawkingAge: 0 };
                 }, "Black Hole Lifetime");
             },
-            hoverStat: p => `Weight: ${(Number(p.mass) || mass).toFixed(1)} | Gravity reach: ${getBlackHoleReach(p)}px | Swallowed: ${p.accretion} | Hawking lifetime: ${Math.max(0, Math.ceil(p.hawkingTimer))} ticks`,
+            hoverStat: p => `Weight ${getMeterBar(getBlackHoleReach(p), 24)} ${(Number(p.mass) || mass).toFixed(1)} | Gravity reach: ${getBlackHoleReach(p)}px | Swallowed: ${p.accretion} | Hawking lifetime: ${Math.max(0, Math.ceil(p.hawkingTimer))} ticks`,
             tick: function(p) {
                 if (!Number.isFinite(p.mass)) p.mass = mass;
                 if (!Number.isFinite(p.initialMass) || p.initialMass <= 0) p.initialMass = mass;
@@ -392,7 +424,7 @@
                     else changePixel(p, "white_dwarf");
                 }
             },
-            hoverStat: p => `Stage: ${p.stage} | Fuel: ${getStarFuelStatus(p)}`
+            hoverStat: p => `Stage: ${p.stage} | Fuel ${getMeterBar(p.fuel, p.fuelMax || life)} ${getStarFuelStatus(p)}`
         };
     }
 
@@ -808,8 +840,8 @@
     };
 
     elements.wormhole = {
-        name: "Wormhole", color: ["#38e6ff", "#b67bff", "#ffffff"], behavior: behaviors.WALL,
-        category: "space", state: "solid", temp: 10000, density: 999999, glow: true,
+        name: "Wormhole", color: "#21eaff", behavior: behaviors.WALL,
+        category: "space", state: "solid", temp: 20, density: 999999, glow: true,
         isWormhole: true, spaceOrbiting: false, properties: { channel: 0, age: 0 },
         onShiftSelect: function() {
             promptInput("Wormhole channel (matching channels connect):", function(value) {
@@ -825,20 +857,6 @@
         tick: function(pixel) {
             pixel.age++;
             pixel.color = pixel.age % 12 < 6 ? "#38e6ff" : "#b67bff";
-        },
-        renderer: function(pixel, ctx) {
-            const x = canvasCoord(pixel.x + 0.5), y = canvasCoord(pixel.y + 0.5);
-            const phase = (pixelTicks % 24) / 24;
-            for (let i = 0; i < 3; i++) {
-                ctx.beginPath();
-                ctx.ellipse(x, y, pixelSize * (1.3 + i * 0.45), pixelSize * (0.65 + i * 0.25), phase * Math.PI * 2 + i, 0, Math.PI * 2);
-                ctx.strokeStyle = i % 2 ? "#b67bff" : "#38e6ff";
-                ctx.globalAlpha = 0.75 - i * 0.15;
-                ctx.lineWidth = Math.max(1, pixelSize * 0.12);
-                ctx.stroke();
-            }
-            ctx.globalAlpha = 1;
-            drawSquare(ctx, "#171027", pixel.x, pixel.y);
         },
         desc: "Pair two wormholes on the same channel; nearby matter travels between their mouths."
     };
@@ -859,7 +877,7 @@
             }
             if (pixel.fuel <= 0) changePixel(pixel, "stellar_black_hole");
         },
-        hoverStat: pixel => `Envelope fuel: ${Math.max(0, pixel.fuel)}/${pixel.fuelMax} | Collapsing core`,
+        hoverStat: pixel => `Envelope fuel ${getMeterBar(pixel.fuel, pixel.fuelMax)} ${Math.max(0, pixel.fuel)}/${pixel.fuelMax} | Collapsing core`,
         desc: "A hypothetical young object: a compact core grows inside an enormous, luminous gas envelope."
     };
 
