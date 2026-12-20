@@ -1,4 +1,4 @@
-// Realistic Stars & Planets Mod for Sandboxels (v5.2)
+// Realistic Stars & Planets Mod for Sandboxels (v5.3)
 (function() {
     function getStarFuelStatus(pixel) {
         const definition = elements[pixel.element];
@@ -240,6 +240,14 @@
                         }
                     }
                 }
+                if (definition.isBlackHole && (Number(pixel.accretion) || 0) > 0) {
+                    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+                        const distanceSquared = dx * dx + dy * dy;
+                        if (distanceSquared < 3 || distanceSquared > 6) continue;
+                        const color = (dx + dy + pulse) % 2 === 0 ? "#ffb347" : "#ff6d3a";
+                        drawSquare(ctx, color, pixel.x + dx, pixel.y + dy, 1, 0.8);
+                    }
+                }
                 drawSquare(ctx, centerColor, pixel.x, pixel.y);
                 if (definition.isWormhole || definition.isWhiteHole) {
                     drawSquare(ctx, pulse ? "#ffffff" : "#32f4ff", pixel.x, pixel.y, 0.55);
@@ -278,7 +286,7 @@
         const count = Math.min(3, 1 + Math.floor(pixel.accretion / 4));
         for (let i = 0; i < count; i++) {
             const angle = Math.random() * Math.PI * 2;
-            const distance = 1 + Math.floor(Math.random() * 2);
+            const distance = 2;
             const x = Math.round(pixel.x + Math.cos(angle) * distance);
             const y = Math.round(pixel.y + Math.sin(angle) * distance);
             if (isEmpty(x, y)) {
@@ -381,7 +389,7 @@
 
                 if (jets && pixelTicks % 8 === 0) {
                     for (const direction of [-1, 1]) {
-                        const jet = tryCreate("relativistic_jet", p.x, p.y + direction);
+                        const jet = tryCreate("relativistic_jet", p.x, p.y + direction * 3);
                         if (jet) jet.direction = direction;
                     }
                 }
