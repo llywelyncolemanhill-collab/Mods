@@ -8,6 +8,135 @@
         return `${fuel}/${maxFuel} (${Math.max(0, Math.ceil((fuel / maxFuel) * 100))}%)`;
     }
 
+    function getBlackHoleReach(pixel) {
+        const definition = elements[pixel.element];
+        const baseMass = definition.blackHoleMass || 1;
+        const baseRadius = definition.blackHoleRadius || 1;
+        const mass = Math.max(baseMass, Number(pixel.mass) || baseMass);
+        const scale = Number.isFinite(pixel.radiusScale) ? pixel.radiusScale : 1;
+        return Math.min(24, Math.max(baseRadius, Math.ceil(baseRadius * Math.sqrt(mass / baseMass) * scale)));
+    }
+
+    runAfterLoad(function() {
+        const statsDiv = document.getElementById("stats");
+        if (!statsDiv || typeof MutationObserver === "undefined") return;
+
+        const updateSpaceMeter = function() {
+            const x = mousePos && mousePos.x;
+            const y = mousePos && mousePos.y;
+            const pixel = pixelMap[x] && pixelMap[x][y];
+            let text = "";
+
+            if (pixel && elements[pixel.element].stellarFuelMax) {
+                const currentFuel = Number.isFinite(pixel.fuel) ? pixel.fuel : elements[pixel.element].stellarFuelMax;
+                const percent = Math.max(0, Math.min(100, Math.ceil((currentFuel / (pixel.fuelMax || elements[pixel.element].stellarFuelMax)) * 100)));
+                const filled = Math.round(percent / 10);
+                text = `Fuel [${"#".repeat(filled)}${"-".repeat(10 - filled)}] ${getStarFuelStatus(pixel)}`;
+            } else if (pixel && elements[pixel.element].isBlackHole) {
+                const weight = Math.max(0, Number(pixel.weight) || Number(pixel.mass) || elements[pixel.element].blackHoleMass || 0);
+                const reach = getBlackHoleReach(pixel);
+                const filled = Math.round(reach / 24 * 10);
+                text = `Weight [${"#".repeat(filled)}${"-".repeat(10 - filled)}] ${weight.toFixed(1)} | Gravity ${reach}px`;
+            }
+
+            let meter = document.getElementById("stat-space-meter");
+            if (!text) {
+                if (meter) meter.remove();
+                return;
+            }
+            if (!meter) {
+                meter = document.createElement("span");
+                meter.id = "stat-space-meter";
+                meter.className = "stat";
+            }
+            if (meter.textContent !== text) meter.textContent = text;
+            const temperature = document.getElementById("stat-temperature");
+            if (temperature && (meter.parentNode !== statsDiv || statsDiv.children[statsDiv.children.indexOf(meter) + 1] !== temperature)) {
+                statsDiv.insertBefore(meter, temperature);
+            }
+            else if (!meter.parentNode) statsDiv.appendChild(meter);
+        };
+
+        new MutationObserver(updateSpaceMeter).observe(statsDiv, { childList: true });
+        updateSpaceMeter();
+    });
+
+    runEveryTick(function() {
+        if (pixelTicks % 3 !== 0 || !currentPixels || !pixelMap) return;
+
+        const attractors = currentPixels.filter(function(pixel) {
+            const definition = elements[pixel.element];
+            return !pixel.del && (definition.isBlackHole || definition.spaceGravityMass);
+        }).slice(0, 40);
+        const orbiting = currentPixels.filter(function(pixel) {
+            return !pixel.del && elements[pixel.element].spaceOrbiting;
+        }).slice(0, 300);
+
+        for (const body of orbiting) {
+            if (body.del || !pixelMap[body.x] || pixelMap[body.x][body.y] !== body) continue;
+            let source = null;
+            let strongest = 0;
+            for (const attractor of attractors) {
+                if (attractor === body || attractor.del) continue;
+                const dx = attractor.x - body.x;
+                const dy = attractor.y - body.y;
+                const distanceSquared = dx * dx + dy * dy;
+                if (distanceSquared < 4) continue;
+                const definition = elements[attractor.element];
+                const mass = definition.isBlackHole
+                    ? Math.max(definition.blackHoleMass, Number(attractor.mass) || definition.blackHoleMass)
+                    : definition.spaceGravityMass;
+                const reach = definition.isBlackHole ? getBlackHoleReach(attractor) : definition.spaceGravityReach;
+                if (distanceSquared > reach * reach) continue;
+                const force = mass / distanceSquared;
+                if (force > strongest) {
+                    strongest = force;
+                    source = { pixel: attractor, dx, dy, distanceSquared, mass };
+                }
+            }
+            if (!source) {
+                delete body.orbitSource;
+                delete body.orbitVx;
+                delete body.orbitVy;
+                delete body.orbitX;
+                delete body.orbitY;
+                continue;
+            }
+
+            const distance = Math.sqrt(source.distanceSquared);
+            const sourceId = `${source.pixel.element}:${source.pixel.x}:${source.pixel.y}`;
+            if (body.orbitSource !== sourceId || !Number.isFinite(body.orbitVx) || !Number.isFinite(body.orbitVy)) {
+                const speed = Math.min(0.65, Math.sqrt(0.03 * source.mass / distance));
+                body.orbitVx = -(source.dy / distance) * speed;
+                body.orbitVy = (source.dx / distance) * speed;
+                body.orbitX = 0;
+                body.orbitY = 0;
+                body.orbitSource = sourceId;
+            }
+
+            const acceleration = Math.min(0.08, 0.03 * source.mass / source.distanceSquared);
+            body.orbitVx += (source.dx / distance) * acceleration * 3;
+            body.orbitVy += (source.dy / distance) * acceleration * 3;
+            body.orbitVx = Math.max(-0.75, Math.min(0.75, body.orbitVx));
+            body.orbitVy = Math.max(-0.75, Math.min(0.75, body.orbitVy));
+            body.orbitX += body.orbitVx * 3;
+            body.orbitY += body.orbitVy * 3;
+
+            const stepX = Math.abs(body.orbitX) >= 1 ? Math.sign(body.orbitX) : 0;
+            const stepY = Math.abs(body.orbitY) >= 1 ? Math.sign(body.orbitY) : 0;
+            if (!stepX && !stepY) continue;
+            if (tryMove(body, body.x + stepX, body.y + stepY)) {
+                body.orbitX -= stepX;
+                body.orbitY -= stepY;
+            } else {
+                body.orbitVx *= -0.5;
+                body.orbitVy *= -0.5;
+                body.orbitX = 0;
+                body.orbitY = 0;
+            }
+        }
+    });
+
     function emitSolarWind(pixel, chance) {
         if (pixelTicks % 12 !== 0 || Math.random() >= chance) return;
         const directions = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
@@ -49,9 +178,22 @@
 
     function addBlackHole(id, name, mass, radius, hawkingLifetime, radiationInterval, jets, desc) {
         elements[id] = {
-            name, color: "#000000", behavior: behaviors.WALL, category: "blackholes",
+            name, color: "#000000", behavior: behaviors.WALL, category: "blackholes", spaceOrbiting: true,
             state: "solid", temp: -273, density: 999999999, isBlackHole: true,
-            properties: { mass, initialMass: mass, accretion: 0, hawkingAge: 0, hawkingLifetime, hawkingTimer: hawkingLifetime },
+            blackHoleMass: mass, blackHoleRadius: radius,
+            properties: { mass, weight: mass, initialMass: mass, accretion: 0, radiusScale: 1, hawkingAge: 0, hawkingLifetime, hawkingTimer: hawkingLifetime },
+            renderer: function(pixel, ctx) {
+                const massScale = Math.sqrt(Math.max(1, (Number(pixel.mass) || mass) / mass));
+                const size = Math.min(5, 1 + (massScale - 1) * 0.45 + Math.log2(Math.max(1, Number(pixel.radiusScale) || 1)) * 0.6);
+                ctx.beginPath();
+                ctx.arc(canvasCoord(pixel.x + 0.5), canvasCoord(pixel.y + 0.5), pixelSize * size, 0, Math.PI * 2);
+                ctx.strokeStyle = pixel.accretion > 0 ? "#ff9b32" : "#6abfff";
+                ctx.globalAlpha = Math.min(0.65, 0.15 + (pixel.radiusScale || 1) * 0.08);
+                ctx.lineWidth = Math.max(1, pixelSize * 0.15);
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+                drawSquare(ctx, "#000000", pixel.x, pixel.y);
+            },
             desc,
             onShiftSelect: function() {
                 promptInput("Set Hawking lifetime in simulation ticks:", function(value) {
@@ -63,7 +205,7 @@
                     currentElementProp = { hawkingLifetime: lifetime, hawkingTimer: lifetime, hawkingAge: 0 };
                 }, "Black Hole Lifetime");
             },
-            hoverStat: p => `Mass: ${p.mass.toFixed(1)} | Swallowed: ${p.accretion} | Hawking lifetime: ${Math.max(0, Math.ceil(p.hawkingTimer))} ticks`,
+            hoverStat: p => `Weight: ${(Number(p.mass) || mass).toFixed(1)} | Gravity reach: ${getBlackHoleReach(p)}px | Swallowed: ${p.accretion} | Hawking lifetime: ${Math.max(0, Math.ceil(p.hawkingTimer))} ticks`,
             tick: function(p) {
                 if (!Number.isFinite(p.mass)) p.mass = mass;
                 if (!Number.isFinite(p.initialMass) || p.initialMass <= 0) p.initialMass = mass;
@@ -72,26 +214,49 @@
                 if (!Number.isFinite(p.hawkingLifetime) || p.hawkingLifetime < 1) p.hawkingLifetime = hawkingLifetime;
 
                 p.hawkingAge++;
-                const radiusSquared = radius * radius;
+                p.weight = p.mass;
+                const captureRadius = getBlackHoleReach(p);
+                const radiusSquared = captureRadius * captureRadius;
                 const nearbyPixels = [];
-                for (let dx = -radius; dx <= radius; dx++) for (let dy = -radius; dy <= radius; dy++) {
+                for (let dx = -captureRadius; dx <= captureRadius; dx++) for (let dy = -captureRadius; dy <= captureRadius; dy++) {
                     if ((!dx && !dy) || dx * dx + dy * dy > radiusSquared) continue;
                     const x = p.x + dx, y = p.y + dy;
                     if (isEmpty(x, y, true)) continue;
                     const target = pixelMap[x][y];
-                    if (!target || elements[target.element].isBlackHole || target.element === "relativistic_jet" || target.element === "hawking_radiation") continue;
+                    if (!target || target.element === "relativistic_jet" || target.element === "hawking_radiation") continue;
                     nearbyPixels.push({ target, x, y, dx, dy });
                 }
 
                 for (const { target, x, y, dx, dy } of nearbyPixels) {
                     if (pixelMap[x][y] !== target) continue;
                     const distance = Math.max(Math.abs(dx), Math.abs(dy));
+                    const targetDefinition = elements[target.element];
+                    if (targetDefinition.isBlackHole) {
+                        const targetMass = Math.max(targetDefinition.blackHoleMass, Number(target.mass) || targetDefinition.blackHoleMass);
+                        const winsTie = p.mass === targetMass && (p.y < target.y || (p.y === target.y && p.x < target.x));
+                        if (p.mass < targetMass || (p.mass === targetMass && !winsTie)) continue;
+                        if (distance <= 1) {
+                            p.mass += targetMass;
+                            p.weight = p.mass;
+                            p.accretion += Number(target.accretion) || 0;
+                            p.radiusScale = (Number(p.radiusScale) || 1) * 2;
+                            deletePixel(x, y);
+                            emitAccretionGlow(p);
+                        } else if (pixelTicks % 6 === 0 && Math.random() < 0.35) {
+                            tryMove(target, x - Math.sign(dx), y - Math.sign(dy));
+                        }
+                        continue;
+                    }
                     if (distance <= 1) {
                         deletePixel(x, y);
                         p.mass += 1;
+                        p.weight = p.mass;
+                        p.radiusScale = (Number(p.radiusScale) || 1) + 0.01;
                         emitAccretionGlow(p);
                     } else if (distance <= 2 && target.element !== "accretion_plasma" && Math.random() < 0.15) {
                         changePixel(target, "accretion_plasma");
+                    } else if (targetDefinition.spaceOrbiting) {
+                        continue;
                     } else if (Math.random() < 0.3) {
                         tryMove(target, x - Math.sign(dx), y - Math.sign(dy));
                     }
@@ -125,6 +290,8 @@
     function addStar(id, name, color, temp, density, life, massive, death, radius, remnant, desc, windChance = 0.12) {
         elements[id] = {
             name, color, temp, density, desc, glow: true, stellarFuelMax: life,
+            spaceGravityMass: Math.max(2, Math.round(temp / 1000)),
+            spaceGravityReach: 14,
             behavior: behaviors.WALL, category: "stars", state: "gas",
             properties: { fuel: life, fuelMax: life, stage: "Hydrogen Fusion (Main Sequence)" },
             tick: function(p) {
@@ -212,7 +379,7 @@
 
     elements.ice_giant = {
         name: "Ice Giant", color: ["#66bbcc", "#88ddee"], behavior: behaviors.WALL,
-        category: "planets", state: "solid", density: 1600, temp: -170,
+        category: "planets", state: "solid", density: 1600, temp: -170, spaceGravityMass: 8, spaceGravityReach: 11,
         desc: "A planet rich in volatile compounds, with a deep cold atmosphere."
     };
 
@@ -224,7 +391,7 @@
 
     elements.moon = {
         name: "Moon", color: ["#aaaaaa", "#ddddcc", "#777777"], behavior: behaviors.WALL,
-        category: "planets", state: "solid", density: 3300, temp: -30,
+        category: "planets", state: "solid", density: 3300, temp: -30, spaceGravityMass: 1, spaceGravityReach: 6,
         desc: "A natural satellite assembled from rocky debris."
     };
 
@@ -302,6 +469,7 @@
 
     elements.neutron_star = {
         name: "Neutron Star", color: ["#b3ffff", "#80ffff"], behavior: behaviors.WALL, category: "remnants", state: "solid", temp: 600000, density: 100000000, glow: true,
+        spaceGravityMass: 30, spaceGravityReach: 12,
         properties: { mass: 8 },
         tick: function(p) {
             for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) {
@@ -407,13 +575,13 @@
 
     elements.rocky_planet = {
         name: "Rocky Planet", color: ["#668855", "#887766", "#445566"], behavior: behaviors.WALL,
-        category: "planets", state: "solid", density: 5500, temp: 15,
+        category: "planets", state: "solid", density: 5500, temp: 15, spaceGravityMass: 5, spaceGravityReach: 9,
         desc: "A rocky world assembled from planetesimals."
     };
 
     elements.gas_giant = {
         name: "Gas Giant", color: ["#ddaa77", "#bb8866", "#eedd99"], behavior: behaviors.WALL,
-        category: "planets", state: "solid", density: 1300, temp: -100,
+        category: "planets", state: "solid", density: 1300, temp: -100, spaceGravityMass: 12, spaceGravityReach: 13,
         desc: "A large planet composed mostly of hydrogen and helium."
     };
 
@@ -426,6 +594,7 @@
     elements.pulsar = {
         name: "Pulsar", color: ["#88ffff", "#ccffff"], behavior: behaviors.WALL,
         category: "remnants", state: "solid", temp: 800000, density: 100000000, glow: true,
+        spaceGravityMass: 30, spaceGravityReach: 12,
         properties: { pulse: 0 },
         tick: function(p) {
             p.pulse = (p.pulse + 1) % 20;
@@ -441,6 +610,7 @@
     elements.magnetar = {
         name: "Magnetar", color: ["#aaeeff", "#ffffff"], behavior: behaviors.WALL,
         category: "remnants", state: "solid", temp: 1200000, density: 100000000, glow: true,
+        spaceGravityMass: 40, spaceGravityReach: 14,
         properties: { flare: 0 },
         tick: function(p) {
             p.flare++;
@@ -455,6 +625,7 @@
     elements.quasar = {
         name: "Quasar", color: ["#fff2aa", "#ffeecc"], behavior: behaviors.WALL,
         category: "blackholes", state: "solid", temp: 200000, density: 999999999, glow: true,
+        spaceGravityMass: 2000, spaceGravityReach: 24,
         properties: { age: 0 },
         tick: function(p) {
             p.age++;
@@ -480,6 +651,14 @@
         category: "space", state: "solid", density: 10000, temp: -270,
         desc: "An inert placeholder for invisible matter; it does not interact electromagnetically."
     };
+
+    [
+        "asteroid", "comet", "protoplanet", "ice_asteroid", "rocky_planet",
+        "gas_giant", "ice_giant", "dwarf_planet", "moon", "planetary_ring",
+        "protoplanetary_disk", "cosmic_dust"
+    ].forEach(function(id) {
+        elements[id].spaceOrbiting = true;
+    });
 
     elements.hawking_radiation = {
         name: "Hawking Radiation", color: ["#ffb3ff", "#d580ff", "#ffffff"], behavior: behaviors.GAS,
