@@ -1,5 +1,7 @@
 // Realistic Stars & Planets Mod for Sandboxels (v5.3)
 (function() {
+    const originalElementIds = new Set(Object.keys(elements));
+
     function getStarFuelStatus(pixel) {
         const definition = elements[pixel.element];
         const maxFuel = pixel.fuelMax || definition.stellarFuelMax;
@@ -955,4 +957,16 @@
             }
         }
     };
+
+    for (const id of Object.keys(elements)) {
+        const definition = elements[id];
+        if (
+            !originalElementIds.has(id) &&
+            ["stars", "remnants", "blackholes", "planets", "space"].includes(definition.category) &&
+            !definition.tool &&
+            id !== "stellar_fuel_scanner"
+        ) {
+            definition.canPlace = true;
+        }
+    }
 })();
