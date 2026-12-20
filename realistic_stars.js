@@ -1,5 +1,13 @@
-// Realistic Stars & Planets Mod for Sandboxels (v4.0)
+// Realistic Stars & Planets Mod for Sandboxels (v4.1)
 (function() {
+    function getStarFuelStatus(pixel) {
+        const definition = elements[pixel.element];
+        const maxFuel = pixel.fuelMax || definition.stellarFuelMax;
+        if (!maxFuel || !Number.isFinite(pixel.fuel)) return "Fuel data unavailable";
+        const fuel = Math.max(0, Math.ceil(pixel.fuel));
+        return `${fuel}/${maxFuel} (${Math.max(0, Math.ceil((fuel / maxFuel) * 100))}%)`;
+    }
+
     function emitSolarWind(pixel, chance) {
         if (pixelTicks % 12 !== 0 || Math.random() >= chance) return;
         const directions = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
@@ -116,7 +124,7 @@
 
     function addStar(id, name, color, temp, density, life, massive, death, radius, remnant, desc, windChance = 0.12) {
         elements[id] = {
-            name, color, temp, density, desc, glow: true,
+            name, color, temp, density, desc, glow: true, stellarFuelMax: life,
             behavior: behaviors.WALL, category: "stars", state: "gas",
             properties: { fuel: life, fuelMax: life, stage: "Hydrogen Fusion (Main Sequence)" },
             tick: function(p) {
@@ -144,7 +152,7 @@
                     else changePixel(p, "white_dwarf");
                 }
             },
-            hoverStat: p => `Stage: ${p.stage} | Fuel: ${Math.max(0, Math.ceil(p.fuel))}/${p.fuelMax} (${Math.max(0, Math.ceil((p.fuel / p.fuelMax) * 100))}%)`
+            hoverStat: p => `Stage: ${p.stage} | Fuel: ${getStarFuelStatus(p)}`
         };
     }
 
@@ -167,6 +175,24 @@
     addStar("blue_straggler", "Blue Straggler", ["#99ccff", "#ddeeff"], 14000, 1150, 500, false, "giant", 0, null, "A hot blue star rejuvenated by mass transfer or a stellar merger.", 0.2);
     addStar("yellow_supergiant", "Yellow Supergiant", ["#ffee88", "#fff2bb"], 6000, 700, 100, true, "supernova", 14, "neutron_star", "A luminous evolved star in a short-lived transition phase.", 0.3);
     addStar("luminous_blue_variable", "Luminous Blue Variable", ["#88bbff", "#ddeeff"], 22000, 400, 70, true, "supernova", 18, "stellar_black_hole", "An unstable massive star prone to powerful outbursts.", 0.75);
+
+    elements.stellar_fuel_scanner = {
+        name: "Stellar Fuel Scanner", color: ["#33ddff", "#aaffff"], category: "stars",
+        canPlace: false, excludeRandom: true,
+        desc: "Select this tool and tap a star to display its remaining fuel in the message log.",
+        tool: function(pixel) {
+            if (elements[pixel.element].stellarFuelMax) {
+                logMessage(`${elements[pixel.element].name}: Fuel ${getStarFuelStatus(pixel)} | Stage: ${pixel.stage || "Unknown"}`);
+            } else {
+                logMessage("Fuel scanner: select a star to see its fuel.");
+            }
+        },
+        toolHoverStat: function(pixel) {
+            return elements[pixel.element].stellarFuelMax
+                ? `Fuel: ${getStarFuelStatus(pixel)} | ${pixel.stage || "Unknown"}`
+                : "Tap a star to inspect its fuel";
+        }
+    };
 
     // 2. PROTOSTAR NURSERY & EVOLVED PHASES
     elements.protostar = {
