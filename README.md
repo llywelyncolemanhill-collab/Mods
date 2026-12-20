@@ -5,9 +5,9 @@ Add mod
 
 Use the official Sandboxels site at `https://sandboxels.r74n.com/` (not a third-party embed such as neal.fun). In **Mods**, remove older entries for this mod, add the version-pinned URL below, and refresh. A pinned commit avoids CDN/browser caching an older copy. Do not use the GitHub raw URL, which serves `.js` files as `text/plain` and may be blocked by the browser. Elements are grouped into **Stars**, **Remnants**, **Blackholes**, **Planets**, and **Space** categories.
 
-`https://cdn.jsdelivr.net/gh/llywelyncolemanhill-collab/Mods@4cfb26ced3efa1699b0191b8709f64e4121879c1/realistic_stars.js`
+`https://cdn.jsdelivr.net/gh/llywelyncolemanhill-collab/Mods@0fbc7353cd5db87444b1611464aca687e320ecc0/realistic_stars.js`
 
-Stars expose their current and starting fuel, evolutionary stage, and remaining fuel percentage in their hover information. Stars also emit light and solar wind. Molecular clouds can collapse into protostars, and protostars can form a protoplanetary disk.
+Stars expose their current and starting fuel, evolutionary stage, and remaining fuel percentage in hover information. On touchscreens, select **Stellar Fuel Scanner** in the **Stars** tab and tap a star to put its fuel and stage in the message log. Stars also emit light and solar wind. Molecular clouds can collapse into protostars, and protostars can form a protoplanetary disk.
 
 Black holes emit Hawking radiation and eventually evaporate. Shift-select a black-hole element to set its lifetime in simulation ticks; accreting matter increases its mass and extends its lifetime. The rotating black hole also launches relativistic jets. Neutron stars that accrete enough nearby material collapse into stellar black holes.
 
