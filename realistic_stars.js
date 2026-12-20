@@ -2,7 +2,7 @@
 (function() {
     function addStar(id, name, color, temp, density, life, massive, death, radius, remnant, desc) {
         elements[id] = {
-            name, color, temp, density, desc,
+            name, color, temp, density, desc, glow: true,
             behavior: behaviors.WALL, category: "stellar", state: "gas",
             properties: { fuel: life, stage: "Hydrogen Fusion (Main Sequence)" },
             tick: function(p) {
@@ -40,7 +40,7 @@
 
     // 2. PROTOSTAR NURSERY & EVOLVED PHASES
     elements.protostar = {
-        name: "Protostar", color: ["#ff9966", "#ffcc99"], behavior: behaviors.WALL, category: "stellar", state: "gas", temp: 1800,
+        name: "Protostar", color: ["#ff9966", "#ffcc99"], behavior: behaviors.WALL, category: "stellar", state: "gas", temp: 1800, glow: true,
         properties: { timer: 120 },
         tick: function(p) {
             if (--p.timer <= 0) {
@@ -52,7 +52,7 @@
     };
 
     elements.red_giant_core = {
-        name: "Red Giant", color: ["#ff3300", "#cc2900"], behavior: behaviors.WALL, category: "stellar", state: "gas", temp: 4200,
+        name: "Red Giant", color: ["#ff3300", "#cc2900"], behavior: behaviors.WALL, category: "stellar", state: "gas", temp: 4200, glow: true,
         properties: { timer: 400 },
         tick: function(p) {
             if (Math.random() < 0.1) {
@@ -76,7 +76,7 @@
 
     // 3. REMNANTS, TYPE Ia SUPERNOVA & ACCRETION DISK
     elements.white_dwarf = {
-        name: "White Dwarf", color: ["#f2f9ff", "#ffffff"], behavior: behaviors.WALL, category: "stellar", state: "solid", temp: 12000, density: 1000000,
+        name: "White Dwarf", color: ["#f2f9ff", "#ffffff"], behavior: behaviors.WALL, category: "stellar", state: "solid", temp: 12000, density: 1000000, glow: true,
         tempLow: 300, stateLow: "black_dwarf",
         tick: function(p) {
             if (p.temp > 250) p.temp -= 2;
@@ -94,7 +94,7 @@
     elements.black_dwarf = { name: "Black Dwarf", color: ["#1a1a24", "#222230"], behavior: behaviors.WALL, category: "stellar", state: "solid", temp: 10, density: 1000000 };
 
     elements.neutron_star = {
-        name: "Neutron Star", color: ["#b3ffff", "#80ffff"], behavior: behaviors.WALL, category: "stellar", state: "solid", temp: 600000, density: 100000000,
+        name: "Neutron Star", color: ["#b3ffff", "#80ffff"], behavior: behaviors.WALL, category: "stellar", state: "solid", temp: 600000, density: 100000000, glow: true,
         tick: function(p) {
             for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) {
                 if (!dx && !dy) continue;
